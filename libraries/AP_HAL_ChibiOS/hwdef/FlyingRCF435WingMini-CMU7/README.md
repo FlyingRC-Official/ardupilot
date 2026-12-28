@@ -1,7 +1,7 @@
 # FlyingRC F435 Wing Mini V1
 
-Experimental ArduPlane port for the **AT32F435** board fitted with BMI270 and DPS310.
-This is a bench build. No physical board, sensor, USB, output waveform or flight tests have been performed for this port.
+Experimental ArduPlane port for the **AT32F435** board fitted with BMI270 and an I2C barometer.
+This is a bench build. USB and MAVLink were observed on a CMU7. Output timing and flight behavior remain untested.
 Keep propellers off and motor power disconnected. Back up existing firmware, parameters and logs before programming.
 
 ## Select by the marking on the MCU
@@ -68,12 +68,16 @@ Test erase time, watchdog behavior, power loss and parameter retention on hardwa
 | DJI | SERIAL4, PA0/PA1, MSP DisplayPort |
 | BMI270 | SPI1, PA4 CS, PC13 interrupt pad, Yaw180 |
 | Analog OSD | MAX7456 compatible, SPI1, PC14 CS |
-| DPS310 | I2C1 at 0x76, PB8/PB9 shared with the external bus |
+| Barometer | I2C1 at 0x76, PB8/PB9 shared with the external bus. DPS310 first, then SPL06/SPA06. |
 | Voltage | PB1, analog pin 9, 21:1 divider |
 | Current | PB0, analog pin 8. Select and calibrate the external sensor before enabling current monitoring. |
 | S1/S2 | TMR5, PB12/PH3 |
 | S3/S4 | TMR2, PA15/PB2. PB2 is also BOOT1. |
 | S5/S6 | TMR4, PB6/PB7 |
+
+One CMU7 identified as DPS310 by INAV returned 0x11 at register 0x0D on two independent reads.
+The SPL06 driver handles this ID using its SPA06 path with 21 bytes of calibration data.
+Keep the DPS310 probe first for boards returning 0x10.
 
 Check USB enumeration and bootloader handoff, then move each axis independently and confirm HUD direction,
 stationary gyro behavior with analog OSD active, barometer response, receiver failsafe and all six outputs.

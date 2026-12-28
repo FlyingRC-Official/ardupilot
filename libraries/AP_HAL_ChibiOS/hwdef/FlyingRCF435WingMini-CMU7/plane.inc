@@ -38,11 +38,12 @@ define OSD_ENABLED 1
 define HAL_OSD_TYPE_DEFAULT 1
 ROMFS_WILDCARD libraries/AP_OSD/fonts/font0.bin
 
-# On-board DPS310 shares the external I2C connector.
+# Some boards report 0x11 at register 0x0D and need the 21-byte SPA06 calibration.
 I2C_ORDER I2C1
 PB8 I2C1_SCL I2C1
 PB9 I2C1_SDA I2C1
 BARO DPS310 I2C:0:0x76
+BARO SPL06 I2C:0:0x76
 define AP_BARO_BACKEND_DEFAULT_ENABLED 0
 define AP_BARO_DPS280_ENABLED 1
 define HAL_I2C_INTERNAL_MASK 0
