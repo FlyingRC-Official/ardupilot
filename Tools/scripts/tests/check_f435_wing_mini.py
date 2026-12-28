@@ -39,6 +39,33 @@ def check(condition, message):
         raise ValueError(message)
 
 
+def check_function_boundaries(functions, text):
+    """Reject functions straddling any zero-wait Flash limit supported by the bootloader."""
+    # Thumb pointers have bit 0 set. Collapse aliases (especially weak IRQ
+    # handlers) at each address, retaining the largest known extent.
+    entries = {}
+    for fn in functions:
+        start = fn["st_value"] & ~1
+        if start not in entries or fn["st_size"] > entries[start]["st_size"]:
+            entries[start] = fn
+
+    check(entries, "no .text function symbols")
+    crossings = []
+    next_entry = text["sh_addr"] + text["sh_size"]
+    for start in sorted(entries, reverse=True):
+        fn = entries[start]
+        # Some assembly routines have no ELF size. Conservatively bound
+        # these by the next distinct entry point, not by a same-address alias.
+        end = start + fn["st_size"] if fn["st_size"] else next_entry
+        for kb in (128, 192, 256):
+            limit = FLASH + kb * 1024
+            if start < limit < end:
+                crossings.append(f"{fn.name} [{start:#010x}, {end:#010x}) crosses {limit:#010x}")
+        next_entry = start
+    check(not crossings, ", ".join(reversed(crossings)))
+    print(f"  {len(entries)} function entries checked, no crossings at 128/192/256 KiB")
+
+
 def check_fast_code(symbols, text):
     """Catch code growth and stale linker selectors in both stock Plane builds."""
     def symbol(name):
@@ -78,7 +105,7 @@ def check_fast_code(symbols, text):
            "_ZN18AP_PitchController21run_axis_rate_controlEffbb", "_ZN7ChibiOS8RCOutput10push_localEv",
            "_ZN13AP_Baro_SPL066_timerEv")
     within(end, "_ZN7AP_AHRS6updateEb", "_ZN11AP_AHRS_DCM6updateEv", "_ZN12NavEKF3_core11readIMUDataEb",
-           "_ZN12NavEKF3_core20CovariancePredictionEP7Vector3IfE")
+           "_ZN12NavEKF3_core20CovariancePredictionEP7Vector3IfE", "_ZNK12NavEKF3_core20getRotationBodyToNEDER7Matrix3IfE")
     print(f"  Prioritised through {end:#010x}, {FLASH + 256 * 1024 - end} bytes to the EOPB0=2 boundary")
 
 
@@ -127,11 +154,14 @@ def check_elf(path, image, base, capacity):
         symbols = elf.get_section_by_name(".symtab")
         check(symbols, f"expected unstripped {path.name} ELF")
         if base == APP:
+            text_index = elf.get_section_index(".text")
+            functions = [s for s in symbols.iter_symbols()
+                         if s["st_info"]["type"] == "STT_FUNC" and s["st_shndx"] == text_index]
+            check_function_boundaries(functions, text)
             check_fast_code(symbols, text)
-            functions = [s.name for s in symbols.iter_symbols() if s["st_info"]["type"] == "STT_FUNC"]
             for driver in ("AP_InertialSensor_BMI270", "AP_Baro_SPL06",
                            "AP_OSD_MAX7456", "ChibiOS10UARTDriver"):
-                check(any(driver in name for name in functions), f"{driver} missing from Plane ELF")
+                check(any(driver in fn.name for fn in functions), f"{driver} missing from Plane ELF")
         else:
             check(not symbols.get_symbol_by_name("__f435_fast_start"), "application layout in bootloader")
         print(f"  {path.name} {len(image)}/{capacity} bytes, SP {sp:#010x}, reset {handlers[0]:#010x}")
