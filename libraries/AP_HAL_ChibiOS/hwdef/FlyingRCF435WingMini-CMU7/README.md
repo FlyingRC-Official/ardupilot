@@ -58,6 +58,28 @@ CMU7 bank 2 is outside the AP image. An external programmer's full-chip erase ca
 Both packages use sector erases below 128 KiB and 64 KiB block erases above it. Flash operations can stall the CPU.
 Test erase time, watchdog behavior, power loss and parameter retention on hardware.
 
+### Application code placement
+
+Both variants use [the F435 text order](../common/at32f435/fastcode.ld). The CPU's zero-wait region
+starts at the beginning of bank 1. The first 96 KiB are reserved on both variants. The installed
+option bytes determine how much of the application runs there (reference manual, table 5-6).
+
+| EOPB0 low bits | SRAM | Zero-wait Flash | Available to the application | Exclusive end |
+| --- | ---: | ---: | ---: | --- |
+| 000 | 512 KiB | 128 KiB | 32 KiB | 0x08020000 |
+| 001 | 448 KiB | 192 KiB | 96 KiB | 0x08030000 |
+| 010 | 384 KiB | 256 KiB | 160 KiB | 0x08040000 |
+
+The image checker verifies the timer, interrupt, scheduler and BMI270 paths in the first 32 KiB,
+the MAVLink send path and the four Plane fast-task entry points in the first 96 KiB, and selected
+controller, output, DCM and EKF3 functions in the first 160 KiB. Lower priority sections follow
+without padding. The smaller CGU7 build can fit more of them in the same window.
+
+After a toolchain or feature change, rebuild both boards, run the image checker and inspect the
+`__f435_*` markers in each `Linker.map`. The checks cover placement in the standard Plane builds.
+Measure IMU timing, control-loop overruns and simultaneous MAVLink streams on the target before
+drawing conclusions about real-time performance. Bootloaders retain the standard link order.
+
 ## Connections and first checks
 
 | Device | Connection and defaults |

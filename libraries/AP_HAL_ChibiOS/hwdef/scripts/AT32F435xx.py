@@ -27,6 +27,9 @@ mcu = {
 
     'EXPECTED_CLOCK': 288000000,
 
+    # Prioritise time-critical application code in the zero-wait Flash prefix.
+    'LINKER_TEXT_ORDER': 'at32f435/fastcode.ld',
+
     'DEFINES': {
         'AT32F435': '1',
         'CRT0_AREAS_NUMBER': '1',

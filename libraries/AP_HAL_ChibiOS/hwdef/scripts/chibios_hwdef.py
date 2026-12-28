@@ -1430,7 +1430,26 @@ INCLUDE common.ld
                 linker = 'common_mixf.ld'
             else:
                 linker = 'common_extf.ld'
-        shutil.copy(os.path.join(dirpath, "../common", linker), outpath)
+        common = os.path.join(dirpath, "../common")
+        source = os.path.join(common, linker)
+        # An MCU can order selected functions ahead of the normal .text
+        # wildcard, leaving vectors, descriptors and the data layout alone.
+        fragment = None if self.is_bootloader_fw() else self.get_mcu_config('LINKER_TEXT_ORDER')
+        if not fragment or linker != 'common.ld':
+            shutil.copy(source, outpath)
+            return
+
+        with open(source) as f:
+            script = f.read()
+        anchor = '        *(.text)\n'
+        if script.count(anchor) != 1:
+            self.error("Expected one .text wildcard in %s" % source)
+        # Link from the build directory. Keep this as an INCLUDE so that
+        # editing the order also takes effect on an incremental relink.
+        fragment = os.path.relpath(os.path.join(common, fragment), os.path.dirname(outpath))
+        include = '        INCLUDE "%s"\n' % fragment.replace(os.sep, '/')
+        with open(outpath, 'w') as f:
+            f.write(script.replace(anchor, include + anchor))
 
     def get_USB_IDs(self):
         '''return tuple of USB VID/PID'''
