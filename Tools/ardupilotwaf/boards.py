@@ -1236,7 +1236,7 @@ class chibios(Board):
             '--specs=nano.specs',
             '--specs=nosys.specs',
             '-L%s' % env.BUILDROOT,
-            '-L%s' % cfg.srcnode.make_node('modules/ChibiOS/os/common/startup/ARMCMx/compilers/GCC/ld/').abspath(),
+            '-L%s' % os.path.join(cfg.env.CH_ROOT, 'os/common/startup/ARMCMx/compilers/GCC/ld/'),
             '-L%s' % cfg.srcnode.make_node('libraries/AP_HAL_ChibiOS/hwdef/common/').abspath(),
             '-Wl,-Map,Linker.map,%s--cref,--gc-sections,--no-warn-mismatch,--library-path=/ld,--script=ldscript.ld,--defsym=__process_stack_size__=%s,--defsym=__main_stack_size__=%s' % ("--print-memory-usage," if cfg.env.EXT_FLASH_SIZE_MB > 0 and cfg.env.INT_FLASH_PRIMARY == 0 else "", cfg.env.PROCESS_STACK, cfg.env.MAIN_STACK)
         ]
@@ -1367,7 +1367,8 @@ class chibios(Board):
 
     def build(self, bld):
         super(chibios, self).build(bld)
-        bld.ap_version_append_str('CHIBIOS_GIT_VERSION', bld.git_submodule_head_hash('ChibiOS', short=True), "12345678")
+        chibios_rev = bld.env.AT32_CHIBIOS_REV[:8] or bld.git_submodule_head_hash('ChibiOS', short=True)
+        bld.ap_version_append_str('CHIBIOS_GIT_VERSION', chibios_rev, "12345678")
         bld.load('chibios')
 
     def pre_build(self, bld):

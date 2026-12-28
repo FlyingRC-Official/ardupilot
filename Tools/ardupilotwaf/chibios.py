@@ -587,6 +587,17 @@ def configure(cfg):
         traceback.print_exc()
         cfg.fatal("Failed to process hwdef.dat")
     hal_common.process_hwdef_results(cfg, hwdef_obj)
+    if hwdef_obj.mcu_type == 'AT32F435xx':
+        # Keep the standard ChibiOS submodule unchanged for all other targets.
+        env.CH_ROOT = os.path.abspath(os.environ.get('AT32_CHIBIOS', os.path.join(env.SRCROOT, '..', 'chibios-at32')))
+        env.CH_ROOT_REL = os.path.relpath(env.CH_ROOT, env.BUILDROOT)
+        env.AT32_CHIBIOS_REV = 'e6b3697c76466928870bb9f9a0911e82a945b08c'
+        try:
+            revision = subprocess.check_output(['git', '-C', env.CH_ROOT, 'rev-parse', 'HEAD']).decode().strip()
+        except (OSError, subprocess.CalledProcessError):
+            revision = None
+        if revision != env.AT32_CHIBIOS_REV:
+            cfg.fatal('Set AT32_CHIBIOS to ThanachitTT/AT32F435_ChibiOS at ' + env.AT32_CHIBIOS_REV)
 
     if env.DEBUG or env.DEBUG_SYMBOLS:
         env.CHIBIOS_BUILD_FLAGS += ' ENABLE_DEBUG_SYMBOLS=yes'
@@ -680,8 +691,11 @@ def build(bld):
                   bld.bldnode.find_or_declare('modules/ChibiOS/include_dirs')]
     common_src += bld.path.ant_glob('libraries/AP_HAL_ChibiOS/hwdef/common/*.[ch]')
     common_src += bld.path.ant_glob('libraries/AP_HAL_ChibiOS/hwdef/common/*.mk')
-    common_src += bld.path.ant_glob('modules/ChibiOS/os/hal/**/*.[ch]')
-    common_src += bld.path.ant_glob('modules/ChibiOS/os/hal/**/*.mk')
+    if bld.env.AT32_CHIBIOS_REV:
+        common_src += bld.path.ant_glob('libraries/AP_HAL_ChibiOS/hwdef/common/at32f435/*.[ch]')
+    ch_root = bld.root.find_dir(bld.env.CH_ROOT)
+    common_src += ch_root.ant_glob('os/hal/**/*.[ch]')
+    common_src += ch_root.ant_glob('os/hal/**/*.mk')
     if bld.env.ROMFS_FILES:
         common_src += [bld.bldnode.find_or_declare('ap_romfs_embedded.h')]
 
