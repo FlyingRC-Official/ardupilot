@@ -43,8 +43,11 @@
         *hal_serial*.o(.text.*)
         *hal_buffers.o(.text.*)
         *hal_queues.o(.text.*)
-        *UARTDriver.cpp.*.o(.text.*)
+        /* At the 128 KiB cut, favour the byte queues, IRQ and periodic
+           transfers over UART setup and configuration. */
         *RingBuffer.cpp.*.o(.text.*)
+        *UARTDriver.cpp.*.o(.text.*_timer_tick* .text.*_irq* .text.*write_pending_bytes* .text.*tx_*)
+        *UARTDriver.cpp.*.o(.text.*)
         *MissionItemProtocol.cpp.*.o(.text.*update*)
         *(.text._Z3gcsv .text._ZN2AP3gpsEv .text._ZN2AP7compassEv .text._ZN2AP7batteryEv)
         *GCS_FTP.cpp.*.o(.text.*get_last_send_ms*)
@@ -85,6 +88,9 @@
         *AP_FW_Controller.cpp.*.o(.text.*)
         *AP_RollController.cpp.*.o(.text.*)
         *AP_PitchController.cpp.*.o(.text.*)
+        /* Put the output handoff before yaw control at the 192 KiB cut. */
+        *SRV_Channel.cpp.*.o(.text.*set_output_pwm*)
+        *RCOutput.cpp.*.o(.text.*push_local*)
         *AP_YawController.cpp.*.o(.text.*)
         *AP_SteerController.cpp.*.o(.text.*)
         *AC_PID.cpp.*.o(.text.*)
@@ -93,7 +99,8 @@
         *SRV_Channel*.cpp.*.o(.text.*pwm_from* .text.*output_ch* .text.*calc_pwm* .text.*output_scaled*
                               .text.*output_pwm* .text.*function_assigned* .text.*4cork* .text.*4push*
                               .text.*set_output_limit* .text.*set_slew_rate*)
-        *RCOutput.cpp.*.o(.text.*push_local* .text.*5writeE* .text.*4pushE* .text.*trigger_groups* .text.*rcout_thread*)
+        *RCOutput.cpp.*.o(.text.*5writeE* .text.*4pushE* .text.*trigger_groups* .text.*rcout_thread*)
+        *hal_pwm*.o(.text.*Channel .text.pwmChangePeriod)
         *hal_pwm*.o(.text.*)
         *AP_Baro_SPL06.cpp.*.o(.text.*)
         *AP_Baro.cpp.*.o(.text.*6updateEv* .text.*get_climb_rate*)
@@ -119,6 +126,11 @@
         *lib_a-?f_fm*.o(.text.*)
         *lib_a-ef_rem_pio2.o(.text.*)
         *AP_NavEKF3_core.cpp.*.o(.text.*CovariancePrediction*)
+        /* Keep attitude, bias and velocity outputs with the prediction
+           code instead of mixing them with pre-arm checks at 256 KiB. */
+        *AP_NavEKF3_Outputs.cpp.*.o(.text.*getRotationBodyToNED* .text.*getEulerAngles* .text.*getQuaternion*
+                                    .text.*getVelNED* .text.*getGyroBias* .text.*getAccelBias*
+                                    .text.*getGPSLLH* .text.*getEkfControlLimits*)
         __f435_fast_end = .;
 
         /* Lower priority. Use remaining prefix space before the general
@@ -133,3 +145,9 @@
         *hal_i2c*.o(.text.*)
         *AP_AHRS_View.cpp.*.o(.text.*)
         *AP_NavEKF3_Outputs.cpp.*.o(.text.*)
+
+        /* The smaller Plane build has room for the position and height
+           fusion path before the general wildcard. */
+        *EKF_Buffer.cpp.*.o(.text.*4pushE*)
+        *AP_NavEKF3_Measurements.cpp.*.o(.text.*readBaroData*)
+        *AP_NavEKF3_PosVelFusion.cpp.*.o(.text.*SelectVelPosFusion* .text.*selectHeightForFusion* .text.*FuseVelPosNED*)

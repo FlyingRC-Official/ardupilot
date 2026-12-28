@@ -72,8 +72,13 @@ option bytes determine how much of the application runs there (reference manual,
 
 The image checker verifies the timer, interrupt, scheduler and BMI270 paths in the first 32 KiB,
 the MAVLink send path and the four Plane fast-task entry points in the first 96 KiB, and selected
-controller, output, DCM and EKF3 functions in the first 160 KiB. Lower priority sections follow
-without padding. The smaller CGU7 build can fit more of them in the same window.
+controller, output, DCM and EKF3 functions in the first 160 KiB. The EKF3 rotation matrix output
+stays with prediction. The smaller CGU7 build also fits position and height fusion into this window.
+
+The linker orders complete input sections without adding padding at the three boundaries.
+The image checker scans every `.text` function for crossings at all three addresses above.
+These checks depend on the final code sizes. If one fails, inspect the named function and
+reorder nearby sections in the shared text order, then build and check both variants again.
 
 After a toolchain or feature change, rebuild both boards, run the image checker and inspect the
 `__f435_*` markers in each `Linker.map`. The checks cover placement in the standard Plane builds.
