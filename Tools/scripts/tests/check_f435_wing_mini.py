@@ -39,6 +39,49 @@ def check(condition, message):
         raise ValueError(message)
 
 
+def check_fast_code(symbols, text):
+    """Catch code growth and stale linker selectors in both stock Plane builds."""
+    def symbol(name):
+        matches = symbols.get_symbol_by_name(name)
+        check(matches and len(matches) == 1, f"missing or ambiguous symbol {name}")
+        return matches[0]
+
+    start, imu, comms, control, end = [
+        symbol("__f435_" + name)["st_value"]
+        for name in ("fast_start", "imu_end", "comms_end", "control_end", "fast_end")
+    ]
+    check(text["sh_addr"] <= start < imu < comms < control < end <= text["sh_addr"] + text["sh_size"],
+          "invalid F435 text order")
+    # EOPB0 = 0, 1, 2 select 128, 192, 256 KiB of zero-wait Flash from FLASH, not APP.
+    for boundary, kb in ((imu, 128), (comms, 192), (end, 256)):
+        check(boundary <= FLASH + kb * 1024, f"fast code at {boundary:#x} exceeds {kb} KiB prefix")
+
+    def within(limit, *names):
+        for name in names:
+            fn = symbol(name)
+            address = fn["st_value"] & ~1  # Thumb function pointer
+            check(fn["st_info"]["type"] == "STT_FUNC" and fn["st_size"] > 0 and
+                  start <= address and address + fn["st_size"] <= limit,
+                  f"{name} at {address:#x} (+{fn['st_size']}) outside fast range ending at {limit:#x}")
+
+    within(imu, "hrt_micros32", "__port_irq_epilogue", "Vector124", "Vector128", "Vector14C",
+           "_ZN12AP_Scheduler3runEm", "_ZN10AP_Vehicle4loopEv", "_ZN7ChibiOS9SPIDevice11do_transferEPKhPhm",
+           "_ZN24AP_InertialSensor_BMI2709read_fifoEv", "_ZN17AP_InertialSensor15wait_for_sampleEv",
+           "_ZN25AP_InertialSensor_Backend18apply_gyro_filtersEhRK7Vector3IfE")
+    within(comms, "_ZN11GCS_MAVLINK11update_sendEv", "_ZNK3GCS11out_of_timeEv",
+           "_ZN11GCS_MAVLINK16try_send_messageE10ap_message", "_mav_finalize_message_chan_send",
+           "_ZNK17GCS_MAVLINK_Plane13send_attitudeEv", "_ZN11GCS_MAVLINK12send_raw_imuEv",
+           "_ZN11GCS_MAVLINK20send_scaled_pressureEv", "_ZN7ChibiOS10UARTDriver14_tx_timer_tickEv")
+    within(FLASH + 192 * 1024, "_ZN5Plane11ahrs_updateEv", "_ZN5Plane19update_control_modeEv",
+           "_ZN5Plane9stabilizeEv", "_ZN5Plane10set_servosEv")
+    within(control, "_ZN17AP_RollController21run_axis_rate_controlEffbb",
+           "_ZN18AP_PitchController21run_axis_rate_controlEffbb", "_ZN7ChibiOS8RCOutput10push_localEv",
+           "_ZN13AP_Baro_SPL066_timerEv")
+    within(end, "_ZN7AP_AHRS6updateEb", "_ZN11AP_AHRS_DCM6updateEv", "_ZN12NavEKF3_core11readIMUDataEb",
+           "_ZN12NavEKF3_core20CovariancePredictionEP7Vector3IfE")
+    print(f"  Prioritised through {end:#010x}, {FLASH + 256 * 1024 - end} bytes to the EOPB0=2 boundary")
+
+
 def check_elf(path, image, base, capacity):
     check(VECTORS.size <= len(image) <= capacity and len(image) % 4 == 0, f"{path.name} image size")
     ram_limit = RAM + 128 * 1024 if base == FLASH else RAM_END
@@ -81,13 +124,16 @@ def check_elf(path, image, base, capacity):
         for index, pc in enumerate(handlers, 1):
             check(pc & 1 and text["sh_addr"] <= pc - 1 < text["sh_addr"] + text["sh_size"],
                   f"{path.name} invalid vector {index} at {pc:#x}")
+        symbols = elf.get_section_by_name(".symtab")
+        check(symbols, f"expected unstripped {path.name} ELF")
         if base == APP:
-            symbols = elf.get_section_by_name(".symtab")
-            check(symbols, "expected unstripped Plane ELF")
+            check_fast_code(symbols, text)
             functions = [s.name for s in symbols.iter_symbols() if s["st_info"]["type"] == "STT_FUNC"]
             for driver in ("AP_InertialSensor_BMI270", "AP_Baro_SPL06",
                            "AP_OSD_MAX7456", "ChibiOS10UARTDriver"):
                 check(any(driver in name for name in functions), f"{driver} missing from Plane ELF")
+        else:
+            check(not symbols.get_symbol_by_name("__f435_fast_start"), "application layout in bootloader")
         print(f"  {path.name} {len(image)}/{capacity} bytes, SP {sp:#010x}, reset {handlers[0]:#010x}")
 
 
