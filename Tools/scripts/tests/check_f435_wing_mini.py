@@ -85,7 +85,7 @@ def check_elf(path, image, base, capacity):
             symbols = elf.get_section_by_name(".symtab")
             check(symbols, "expected unstripped Plane ELF")
             functions = [s.name for s in symbols.iter_symbols() if s["st_info"]["type"] == "STT_FUNC"]
-            for driver in ("AP_InertialSensor_BMI270", "AP_Baro_DPS310", "AP_Baro_SPL06",
+            for driver in ("AP_InertialSensor_BMI270", "AP_Baro_SPL06",
                            "AP_OSD_MAX7456", "ChibiOS10UARTDriver"):
                 check(any(driver in name for name in functions), f"{driver} missing from Plane ELF")
         print(f"  {path.name} {len(image)}/{capacity} bytes, SP {sp:#010x}, reset {handlers[0]:#010x}")
@@ -121,13 +121,13 @@ def check_hwdef(path, package, board_id, flash_kb):
         "HAL_PWM_COUNT": 6, "SHARED_DMA_MASK": 0, "STM32_HSECLK": "8000000U",
         "HAL_SERIAL_DEVICE_LIST": "HAL_OTG1_CONFIG,HAL_USART1_CONFIG,HAL_USART2_CONFIG,HAL_USART3_CONFIG,HAL_UART4_CONFIG",
         "DEFAULT_SERIAL2_PROTOCOL": "SerialProtocol_RCIN",
+        "HAL_AIRSPEED_TYPE_DEFAULT": 0, "HAL_AIRSPEED_BUS_DEFAULT": 0,
     }
     for name, value in expected.items():
         check(defines.get(name) == str(value), f"{name} expected {value}, got {defines.get(name)}")
     probe = 'AP_InertialSensor_BMI270::probe(*this,hal.spi->get_device("bmi270"),ROTATION_YAW_180)'
     check(probe in defines["HAL_INS_PROBE1"], "BMI270 probe or orientation")
-    check("probe_i2c_dev(AP_Baro_DPS310::probe,0,118)" in defines["HAL_BARO_PROBE1"], "DPS310 probe")
-    check("probe_i2c_dev(AP_Baro_SPL06::probe,0,118)" in defines.get("HAL_BARO_PROBE2", ""), "SPA06 fallback")
+    check("probe_i2c_dev(AP_Baro_SPL06::probe,0,118)" in defines["HAL_BARO_PROBE1"], "SPA06-003 probe")
     pins = {
         "SPI1_SCK": "A5", "SPI1_MISO": "A6", "SPI1_MOSI": "A7", "BMI270_CS": "A4", "OSD_CS": "C14",
         "I2C1_SCL": "B8", "I2C1_SDA": "B9", "OTG_FS_DM": "A11", "OTG_FS_DP": "A12",
