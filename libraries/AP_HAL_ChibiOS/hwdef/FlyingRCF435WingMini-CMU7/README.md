@@ -1,0 +1,90 @@
+# FlyingRC F435 Wing Mini V1
+
+Experimental ArduPlane port for the **AT32F435** board fitted with BMI270 and DPS310.
+This is a bench build. No physical board, sensor, USB, output waveform or flight tests have been performed for this port.
+Keep propellers off and motor power disconnected. Back up existing firmware, parameters and logs before programming.
+
+## Select by the marking on the MCU
+
+| Marking | Waf target | Local APJ ID | Application space |
+| --- | --- | --- | --- |
+| AT32F435CMU7 | FlyingRCF435WingMini-CMU7 | 7186 | 1952 KiB in bank 1 |
+| AT32F435CGU7 | FlyingRCF435WingMini-CGU7 | 7185 | 928 KiB across both banks |
+
+These experimental IDs are local to this fork. The STM32F405 FlyingRC F4 Wing Mini is a different product.
+Use only the matching initial-install `arduplane_with_bl.hex`. It includes the bootloader and fills the
+parameter area with erased bytes. An existing installation of this board's matching AP bootloader can use
+`arduplane.apj` for an application update. Never interchange the two variants. The ELF files are for debugging.
+
+## Build
+
+Start at the root of this ArduPilot checkout with Arm GCC 10.2.1, the ArduPilot Python dependencies,
+`intelhex` and `pyelftools`. The AT32 ChibiOS checkout is separate so other targets keep using their original
+submodule. If it is already available, set `AT32_CHIBIOS` to that checkout and skip the clone.
+Configuration checks the revision. The two boards share the CMU7 directory's include files.
+
+```sh
+git submodule update --init --recursive
+git clone https://github.com/ThanachitTT/AT32F435_ChibiOS.git ../chibios-at32
+git -C ../chibios-at32 checkout --detach e6b3697c76466928870bb9f9a0911e82a945b08c
+python3 Tools/scripts/build_bootloaders.py 'FlyingRCF435WingMini-*'
+for part in CMU7 CGU7; do
+    ./waf configure --board "FlyingRCF435WingMini-$part" --no-submodule-update
+    ./waf plane
+done
+python3 Tools/scripts/tests/test_at32_flash.py
+python3 Tools/scripts/tests/check_f435_wing_mini.py
+```
+
+The images are in `build/<target>/bin/`. The host flash test uses a C++17 compiler and a simulated flash controller.
+The image checker compares the linked ELF sections, vectors, board IDs, BIN, APJ and combined HEX for both boards.
+
+## Memory
+
+The 8 MHz crystal drives a 288 MHz system clock. The bootloader uses the first 128 KiB of SRAM.
+The application expects at least 384 KiB of contiguous SRAM at `0x20000000`.
+The bootloader checks the density register, bank 1 boot selection and EOPB0 settings 0 through 2.
+It leaves option bytes unchanged and reports zero application capacity on mismatch.
+
+| Inclusive range | Purpose |
+| --- | --- |
+| 0x08000000–0x08007FFF | AP bootloader |
+| 0x08008000–0x08017FFF | Two 32 KiB logical pages for 15 KiB of parameter storage |
+| 0x08018000–0x080FFFFF | CGU7 application |
+| 0x08018000–0x081FFFFF | CMU7 application |
+
+CMU7 bank 2 is outside the AP image. An external programmer's full-chip erase can still destroy its contents.
+Both packages use sector erases below 128 KiB and 64 KiB block erases above it. Flash operations can stall the CPU.
+Test erase time, watchdog behavior, power loss and parameter retention on hardware.
+
+## Connections and first checks
+
+| Device | Connection and defaults |
+| --- | --- |
+| USB | SERIAL0, PA11/PA12, MAVLink |
+| GPS | SERIAL1, PA9/PA10 |
+| Receiver | SERIAL2, PA2/PA3, serial RC input for CRSF |
+| Inverted SBUS | SERIAL3, PB10/PB11, disabled by default. Move RC input from SERIAL2 to SERIAL3 to test SBUS. |
+| DJI | SERIAL4, PA0/PA1, MSP DisplayPort |
+| BMI270 | SPI1, PA4 CS, PC13 interrupt pad, Yaw180 |
+| Analog OSD | MAX7456 compatible, SPI1, PC14 CS |
+| DPS310 | I2C1 at 0x76, PB8/PB9 shared with the external bus |
+| Voltage | PB1, analog pin 9, 21:1 divider |
+| Current | PB0, analog pin 8. Select and calibrate the external sensor before enabling current monitoring. |
+| S1/S2 | TMR5, PB12/PH3 |
+| S3/S4 | TMR2, PA15/PB2. PB2 is also BOOT1. |
+| S5/S6 | TMR4, PB6/PB7 |
+
+Check USB enumeration and bootloader handoff, then move each axis independently and confirm HUD direction,
+stationary gyro behavior with analog OSD active, barometer response, receiver failsafe and all six outputs.
+Check voltage against a meter. Check PWM timing with a scope before connecting servos or ESCs.
+DShot and high-rate serial traffic need separate bench verification. PA8 is held low.
+There is no onboard log storage configured. The smaller CGU7 build uses the reduced FPV/OSD feature set.
+
+## Sources
+
+The MCU support adapts [ThanachitTT's ArduPilot port](https://github.com/ThanachitTT/AT32F435_ArduPilot/commit/570c2a1f8ed63176e2d43da096d2f54ddee0064a)
+and uses [the companion ChibiOS port](https://github.com/ThanachitTT/AT32F435_ChibiOS/commit/e6b3697c76466928870bb9f9a0911e82a945b08c).
+Pin assignments follow the FlyingRC F435 Wing Mini V1 schematic and
+[the FlyingRC INAV target](https://github.com/FlyingRC-Official/inav/tree/6496bb4ec751d377212a40dfd34af51c6c6d8aa2/src/main/target/FLYINGRCF435WINGMINI).
+See the [Artery F435/437 reference manual](https://www.arterychip.com/download/RM/RM_AT32F435_437_V2.07_EN.pdf) for memory and flash controller details.

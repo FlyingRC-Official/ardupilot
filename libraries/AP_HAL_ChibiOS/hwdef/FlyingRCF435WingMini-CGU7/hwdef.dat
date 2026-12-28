@@ -1,0 +1,7 @@
+MCU AT32F435xx AT32F435xx
+define AT32F435CGU7 1
+define CHIBIOS_SHORT_BOARD_NAME "FlyingRCF435Mini-CGU7"
+APJ_BOARD_ID AP_HW_FlyingRCF435WingMini_CGU7
+FLASH_SIZE_KB 1024
+include ../FlyingRCF435WingMini-CMU7/plane.inc
+include ../include/minimize_fpv_osd.inc
