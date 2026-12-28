@@ -373,6 +373,27 @@ void SPIBus::stop_peripheral(void)
     spi_started = false;
 }
 
+// The SPIv1 driver allocates channels on start but does not program a
+// DMAMUX. Restore the request sources after each shared DMA allocation.
+static void start_spi_driver(SPIDriver *driver, const SPIConfig *config)
+{
+    spiStart(driver, config);
+#if defined(AT32F435)
+#if STM32_SPI_USE_SPI1
+    if (driver == &SPID1) {
+        dmaSetRequestSource(driver->dmarx, STM32_DMAMUX1_SPI1_RX);
+        dmaSetRequestSource(driver->dmatx, STM32_DMAMUX1_SPI1_TX);
+    }
+#endif
+#if STM32_SPI_USE_SPI3
+    if (driver == &SPID3) {
+        dmaSetRequestSource(driver->dmarx, STM32_DMAMUX1_SPI3_RX);
+        dmaSetRequestSource(driver->dmatx, STM32_DMAMUX1_SPI3_TX);
+    }
+#endif
+#endif
+}
+
 /*
   start the SPI peripheral and restore the IO mode of the SCK line
  */
@@ -383,7 +404,7 @@ void SPIBus::start_peripheral(void)
     }
 
     /* start driver and setup transfer parameters */
-    spiStart(spi_devices[bus].driver, &spicfg);
+    start_spi_driver(spi_devices[bus].driver, &spicfg);
 #if HAL_SPI_SCK_SAVE_RESTORE
     // restore sck pin mode from stop_peripheral()
     palSetLineMode(spi_devices[bus].sck_line, sck_mode);
@@ -545,7 +566,7 @@ void SPIDevice::test_clock_freq(void)
         spicfg.cr1 = derive_freq_flag_bus(spi_devices[i].busid, target_freq);
 #endif
         spiAcquireBus(spi_devices[i].driver);
-        spiStart(spi_devices[i].driver, &spicfg);
+        start_spi_driver(spi_devices[i].driver, &spicfg);
         uint32_t t0 = AP_HAL::micros();
         spiStartExchange(spi_devices[i].driver, len, buf1, buf2);
         chSysLock();

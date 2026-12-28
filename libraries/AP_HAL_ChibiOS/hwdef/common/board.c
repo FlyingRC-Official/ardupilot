@@ -30,6 +30,10 @@
 /* Driver exported variables.                                                */
 /*===========================================================================*/
 
+#if defined(AT32F435)
+unsigned int system_core_clock = STM32_SYSCLK;
+#endif
+
 /*===========================================================================*/
 /* Driver local variables and types.                                         */
 /*===========================================================================*/
@@ -156,7 +160,7 @@ static const gpio_config_t gpio_default_config = {
 /* Driver local functions.                                                   */
 /*===========================================================================*/
 
-static void gpio_init(stm32_gpio_t *gpiop, const gpio_setup_t *config) {
+static void ap_gpio_init(stm32_gpio_t *gpiop, const gpio_setup_t *config) {
 
   gpiop->OTYPER  = config->otyper;
   gpiop->OSPEEDR = config->ospeedr;
@@ -171,7 +175,13 @@ static void stm32_gpio_init(void) {
 
   /* Enabling GPIO-related clocks, the mask comes from the
      registry header file.*/
-#if defined(STM32H7)
+#if defined(AT32F435)
+  CRM->ahben1_bit.gpioaen = 1;
+  CRM->ahben1_bit.gpioben = 1;
+  CRM->ahben1_bit.gpiocen = 1;
+  CRM->ahben1_bit.gpiohen = 1;
+  (void)CRM->ahben1;
+#elif defined(STM32H7)
 #if !EXT_FLASH_SIZE_MB // if we have external flash resetting GPIO might disable all comms with it
   rccResetAHB4(STM32_GPIO_EN_MASK);
 #endif
@@ -189,37 +199,37 @@ static void stm32_gpio_init(void) {
 
   /* Initializing all the defined GPIO ports.*/
 #if STM32_HAS_GPIOA
-  gpio_init(GPIOA, &gpio_default_config.PAData);
+  ap_gpio_init(GPIOA, &gpio_default_config.PAData);
 #endif
 #if STM32_HAS_GPIOB
-  gpio_init(GPIOB, &gpio_default_config.PBData);
+  ap_gpio_init(GPIOB, &gpio_default_config.PBData);
 #endif
 #if STM32_HAS_GPIOC
-  gpio_init(GPIOC, &gpio_default_config.PCData);
+  ap_gpio_init(GPIOC, &gpio_default_config.PCData);
 #endif
 #if STM32_HAS_GPIOD
-  gpio_init(GPIOD, &gpio_default_config.PDData);
+  ap_gpio_init(GPIOD, &gpio_default_config.PDData);
 #endif
 #if STM32_HAS_GPIOE
-  gpio_init(GPIOE, &gpio_default_config.PEData);
+  ap_gpio_init(GPIOE, &gpio_default_config.PEData);
 #endif
 #if STM32_HAS_GPIOF
-  gpio_init(GPIOF, &gpio_default_config.PFData);
+  ap_gpio_init(GPIOF, &gpio_default_config.PFData);
 #endif
 #if STM32_HAS_GPIOG
-  gpio_init(GPIOG, &gpio_default_config.PGData);
+  ap_gpio_init(GPIOG, &gpio_default_config.PGData);
 #endif
 #if STM32_HAS_GPIOH
-  gpio_init(GPIOH, &gpio_default_config.PHData);
+  ap_gpio_init(GPIOH, &gpio_default_config.PHData);
 #endif
 #if STM32_HAS_GPIOI
-  gpio_init(GPIOI, &gpio_default_config.PIData);
+  ap_gpio_init(GPIOI, &gpio_default_config.PIData);
 #endif
 #if STM32_HAS_GPIOJ
-  gpio_init(GPIOJ, &gpio_default_config.PJData);
+  ap_gpio_init(GPIOJ, &gpio_default_config.PJData);
 #endif
 #if STM32_HAS_GPIOK
-  gpio_init(GPIOK, &gpio_default_config.PKData);
+  ap_gpio_init(GPIOK, &gpio_default_config.PKData);
 #endif
 }
 
@@ -239,7 +249,16 @@ void __early_init(void) {
 #endif
 #if !HAL_XIP_ENABLED || defined(HAL_FORCE_CLOCK_INIT)
   // if running from external flash then the clocks must not be reset - instead rely on the bootloader to setup
+#if defined(AT32F435)
+  // The bootloader may already have selected the 288 MHz PLL.
+  if (CRM->cfg_bit.sclksts != 2) {
+    at32_clock_init();
+  }
+  FLASH->divr_bit.fdiv = FLASH_CLOCK_DIV_3;
+  while (FLASH->divr_bit.fdiv_sts != FLASH_CLOCK_DIV_3) {}
+#else
   stm32_clock_init();
+#endif
 #endif
 #if defined(HAL_DISABLE_DCACHE)
   SCB_DisableDCache();

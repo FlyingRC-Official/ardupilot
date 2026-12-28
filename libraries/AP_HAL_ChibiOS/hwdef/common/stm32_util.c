@@ -17,7 +17,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#if !defined(AT32F435) || !defined(HAL_BOOTLOADER_BUILD)
 #include <stm32_dma.h>
+#endif
 #include <hrt.h>
 
 static int64_t utc_time_offset;
@@ -219,6 +221,8 @@ void get_rtc_backup(uint8_t idx, uint32_t *v, uint8_t n)
         (void)idx;
         __IO uint32_t *dr = (__IO uint32_t *)&BKP->DR1;
         *v++ = (dr[n/2]&0xFFFF) | (dr[n/2+1]<<16);
+#elif defined(AT32F435)
+        *v++ = ((__IO uint32_t *)&ERTC->dt1)[idx++];
 #elif defined(STM32G4)
         *v++ = ((__IO uint32_t *)&TAMP->BKP0R)[idx++];
 #else
@@ -230,7 +234,10 @@ void get_rtc_backup(uint8_t idx, uint32_t *v, uint8_t n)
 // set n RTC backup registers starting at given idx
 void set_rtc_backup(uint8_t idx, const uint32_t *v, uint8_t n)
 {
-#if !defined(STM32F1)
+#if defined(AT32F435)
+    CRM->apb1en_bit.pwcen = 1;
+    PWC->ctrl_bit.bpwen = 1;
+#elif !defined(STM32F1)
     if ((RCC->BDCR & RCC_BDCR_RTCEN) == 0) {
         RCC->BDCR |= STM32_RTCSEL;
         RCC->BDCR |= RCC_BDCR_RTCEN;
@@ -247,6 +254,8 @@ void set_rtc_backup(uint8_t idx, const uint32_t *v, uint8_t n)
         __IO uint32_t *dr = (__IO uint32_t *)&BKP->DR1;
         dr[n/2] =   (*v) & 0xFFFF;
         dr[n/2+1] = (*v) >> 16;
+#elif defined(AT32F435)
+        ((__IO uint32_t *)&ERTC->dt1)[idx++] = *v++;
 #elif defined(STM32G4)
         ((__IO uint32_t *)&TAMP->BKP0R)[idx++] = *v++;
 #else
@@ -350,7 +359,7 @@ void peripheral_power_enable(void)
 #endif
 }
 
-#if defined(STM32F7) || defined(STM32H7) || defined(STM32F4) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS)
+#if defined(STM32F7) || defined(STM32H7) || defined(STM32F4) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS) || defined(AT32F435)
 /*
   read mode of a pin. This allows a pin config to be read, changed and
   then written back
@@ -386,12 +395,22 @@ void palLineSetPushPull(ioline_t line, enum PalPushPull pp)
 
 void stm32_cacheBufferInvalidate(const void *p, size_t size)
 {
+#if defined(AT32F435)
+    (void)p;
+    (void)size;
+#else
     cacheBufferInvalidate(p, size);
+#endif
 }
 
 void stm32_cacheBufferFlush(const void *p, size_t size)
 {
+#if defined(AT32F435)
+    (void)p;
+    (void)size;
+#else
     cacheBufferFlush(p, size);
+#endif
 }
 
 

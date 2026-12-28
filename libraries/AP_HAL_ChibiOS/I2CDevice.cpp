@@ -84,6 +84,10 @@ I2CBus I2CDeviceManager::businfo[ARRAY_SIZE(I2CD)];
 #define HAL_I2C_L4PLUS_400_TIMINGR 0x00501BFF
 #endif
 
+// APB1 at 144 MHz, timing used on the AT32F435 Wing Mini.
+#define HAL_I2C_AT32_100_TIMINGR 0x30D86CF2U
+#define HAL_I2C_AT32_400_TIMINGR 0x30D81739U
+
 #ifndef HAL_I2C_G4_100_TIMINGR
 #define HAL_I2C_G4_100_TIMINGR 0x60505F8C
 #endif
@@ -248,6 +252,15 @@ I2CDeviceManager::I2CDeviceManager(void)
             businfo[i].i2ccfg.timingr = HAL_I2C_G4_400_TIMINGR;
             businfo[i].busclock = 400000;
         }
+#elif defined(AT32F435)
+        businfo[i].i2ccfg.cr1 = 0xFU << 8; // digital filter
+        if (businfo[i].busclock <= 100000) {
+            businfo[i].i2ccfg.timingr = HAL_I2C_AT32_100_TIMINGR;
+            businfo[i].busclock = 100000;
+        } else {
+            businfo[i].i2ccfg.timingr = HAL_I2C_AT32_400_TIMINGR;
+            businfo[i].busclock = 400000;
+        }
 #else // F1 or F4
         businfo[i].i2ccfg.op_mode = OPMODE_I2C;
         businfo[i].i2ccfg.clock_speed = businfo[i].busclock;
@@ -272,9 +285,13 @@ I2CDevice::I2CDevice(uint8_t busnum, uint8_t address, uint32_t bus_clock, bool u
     asprintf(&pname, "I2C:%u:%02x",
              (unsigned)busnum, (unsigned)address);
     if (bus_clock < bus.busclock) {
-#if defined(STM32F7) || defined(STM32H7) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS)
+#if defined(STM32F7) || defined(STM32H7) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS) || defined(AT32F435)
         if (bus_clock <= 100000) {
+#if defined(AT32F435)
+            bus.i2ccfg.timingr = HAL_I2C_AT32_100_TIMINGR;
+#else
             bus.i2ccfg.timingr = HAL_I2C_F7_100_TIMINGR;
+#endif
             bus.busclock = 100000;
         }
 #else
@@ -319,7 +336,7 @@ bool I2CDevice::transfer(const uint8_t *send, uint32_t send_len,
         return false;
     }
 
-#if defined(STM32F7) || defined(STM32H7) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS)
+#if defined(STM32F7) || defined(STM32H7) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS) || defined(AT32F435)
     if (_use_smbus) {
         bus.i2ccfg.cr1 |= I2C_CR1_SMBHEN;
     } else {

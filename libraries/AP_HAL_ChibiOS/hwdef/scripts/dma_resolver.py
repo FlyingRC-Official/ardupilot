@@ -220,7 +220,7 @@ def generate_DMAMUX_map_mask(peripheral_list, channel_mask, noshare_list, dma_ex
         print('available: 0x%04x' % available)
     return dma_map
 
-def generate_DMAMUX_map(peripheral_list, noshare_list, dma_exclude, stream_ofs):
+def generate_DMAMUX_map(peripheral_list, noshare_list, dma_exclude, stream_ofs, channel_mask=0xFFFF):
     '''
     generate a dma map suitable for a board with a DMAMUX1 and DMAMUX2
     '''
@@ -232,7 +232,7 @@ def generate_DMAMUX_map(peripheral_list, noshare_list, dma_exclude, stream_ofs):
             dmamux2_peripherals.append(p)
         else:
             dmamux1_peripherals.append(p)
-    map1 = generate_DMAMUX_map_mask(dmamux1_peripherals, 0xFFFF, noshare_list, dma_exclude, stream_ofs)
+    map1 = generate_DMAMUX_map_mask(dmamux1_peripherals, channel_mask, noshare_list, dma_exclude, stream_ofs)
     # there are 8 BDMA streams, but an issue has been found where if I2C4 and
     # SPI6 use neighboring streams then we sometimes lose a BDMA completion
     # interrupt. We also found that both ADC3 and SPI6_RX can't use the first
@@ -330,12 +330,16 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
         # ensure we don't assign dma for TIMx_CH as we share that with TIMx_UP
         timer_ch_periph = [periph for periph in peripheral_list if "_CH" in periph]
         dma_exclude += timer_ch_periph
+        channel_mask = 0xFFFF
         if mcu_type.startswith("STM32G4"):
             stream_ofs = 1
+        elif mcu_type.startswith("AT32F435"):
+            stream_ofs = 1
+            channel_mask = 0x7F7F
         else:
             stream_ofs = 0
 
-        dma_map = generate_DMAMUX_map(peripheral_list, noshare_list, dma_exclude, stream_ofs)
+        dma_map = generate_DMAMUX_map(peripheral_list, noshare_list, dma_exclude, stream_ofs, channel_mask)
 
     if not quiet:
         print("Writing DMA map")

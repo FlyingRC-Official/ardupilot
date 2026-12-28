@@ -471,6 +471,40 @@ void AnalogIn::init()
 #endif
 }
 
+#if defined(AT32F435)
+static void at32_setup_adc1(ADCDriver *adcp)
+{
+    // ADCv2 allocates a DMA channel without selecting the AT32 request.
+    dmaSetRequestSource(adcp->dmastp, STM32_DMAMUX1_ADC1);
+
+    // AT32 uses HCLK and a four-bit divider in ADC_CCTRL, unlike STM32F4.
+    // Stop the analog block while changing to HCLK / 12 (24 MHz).
+    constexpr uint32_t adcdiv_mask = 0xFU << 16;
+    constexpr uint32_t adcdiv_12 = 0xAU << 16;
+    adcp->adc->CR2 = 0;
+    ADC123_COMMON->CCR = (ADC123_COMMON->CCR & ~adcdiv_mask) | adcdiv_12;
+    adcp->adc->CR2 = ADC_CR2_ADON;
+
+    // Wait for RDY, reset the calibration registers, then run calibration.
+    constexpr uint32_t ready = 1U << 6;
+    constexpr uint32_t cal_init = 1U << 3;
+    constexpr uint32_t calibrate = 1U << 2;
+    const auto wait_bits = [](const volatile uint32_t &reg, uint32_t mask, uint32_t expected) {
+        const uint32_t start_us = AP_HAL::micros();
+        while ((reg & mask) != expected) {
+            if (AP_HAL::micros() - start_us >= 10000U) {
+                AP_HAL::panic("AT32 ADC1 calibration timeout");
+            }
+        }
+    };
+    wait_bits(adcp->adc->SR, ready, ready);
+    adcp->adc->CR2 |= cal_init;
+    wait_bits(adcp->adc->CR2, cal_init, 0);
+    adcp->adc->CR2 |= calibrate;
+    wait_bits(adcp->adc->CR2, calibrate, 0);
+}
+#endif
+
 void AnalogIn::setup_adc(uint8_t index)
 {
     uint8_t num_grp_channels = get_num_grp_channels(index);
@@ -547,6 +581,11 @@ void AnalogIn::setup_adc(uint8_t index)
 #endif
 
     adcStart(adcp, NULL);
+#if defined(AT32F435)
+    if (index == 0) {
+        at32_setup_adc1(adcp);
+    }
+#endif
 #if HAL_WITH_MCU_MONITORING
     if (index == 2) {
         adcSTM32EnableVREF(&ADCD3);

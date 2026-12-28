@@ -38,6 +38,14 @@ extern "C" {
 #endif
 
 #if HAL_USE_SERIAL_USB
+#if defined(AT32F435)
+// AT32 uses DCTL.SDIS to control the pull-up, independent of VBUS sensing.
+// The STM32 OTGv1 stepping 1 macros otherwise access a reserved bit here.
+#undef usb_lld_connect_bus
+#undef usb_lld_disconnect_bus
+#define usb_lld_connect_bus(usbp) ((usbp)->otg->DCTL &= ~DCTL_SDIS)
+#define usb_lld_disconnect_bus(usbp) ((usbp)->otg->DCTL |= DCTL_SDIS)
+#endif
 extern const USBConfig usbcfg;
 extern const SerialUSBConfig serusbcfg1;
 extern SerialUSBDriver SDU1;

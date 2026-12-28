@@ -592,8 +592,14 @@ void UARTDriver::rx_irq_cb(void* self)
     if(sr & USART_SR_IDLE) {
         volatile uint16_t dr = ((SerialDriver*)(uart_drv->sdef.serial))->usart->DR;
         (void)dr;
-        //disable dma, triggering DMA transfer complete interrupt
+#if defined(AT32F435)
+        // Disabling a DMAv1 channel clears pending interrupts. Drain and
+        // re-arm here so we do not miss the next frame while waiting for a tick.
+        rxbuff_full_irq(self, 0);
+#else
+        // Disable DMA, triggering the DMA transfer complete interrupt.
         uart_drv->rxdma->stream->CR &= ~STM32_DMA_CR_EN;
+#endif
     }
 #endif // STM32F7
 #endif // HAL_USE_SERIAL
@@ -1141,7 +1147,7 @@ void UARTDriver::_rx_timer_tick(void)
         //Check if DMA is enabled
         //if not, it might be because the DMA interrupt was silenced
         //let's handle that here so that we can continue receiving
-#if defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS)
+#if defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS) || defined(AT32F435)
         bool enabled = (rxdma->channel->CCR & STM32_DMA_CR_EN);
 #else
         bool enabled = (rxdma->stream->CR & STM32_DMA_CR_EN);

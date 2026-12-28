@@ -801,6 +801,9 @@ class ChibiOSHWDef(hwdef.HWDef):
                 ]
             else:
                 raise Exception("Unsupported flash size %u" % self.get_config('FLASH_SIZE_KB', type=int))
+        elif mcu_series.startswith('AT32F435'):
+            # Use 32 KiB logical pages up to 128 KiB, then native erase blocks.
+            return [32] * 4 + [64] * ((self.get_config('FLASH_SIZE_KB', type=int) - 128) // 64)
         elif mcu_series.startswith('STM32F7'):
             if self.get_config('FLASH_SIZE_KB', type=int) == 512:
                 return [16, 16, 16, 16, 64, 128, 128, 128]

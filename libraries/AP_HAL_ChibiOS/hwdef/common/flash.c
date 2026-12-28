@@ -148,6 +148,36 @@ static const uint32_t flash_memmap[STM32_FLASH_NPAGES] = { KB(32), KB(32), KB(32
 #elif defined(STM32L4)
 #define STM32_FLASH_NPAGES (BOARD_FLASH_SIZE/2)
 #define STM32_FLASH_FIXED_PAGE_SIZE 2
+#elif defined(AT32F435)
+// AP_FlashStorage keeps a complete parameter log in each of two pages.
+// Split the first two blocks into 32 KiB pages (bootloader, both logs,
+// first part of the app). Erase the rest as native 64 KiB blocks.
+// See AT32F435/437 reference manual, tables 5-1 and 5-2.
+#define AT32_BLOCK_SIZE KB(64U)
+#define STM32_FLASH_NPAGES (4 + (BOARD_FLASH_SIZE - 128) / 64)
+#if defined(AT32F435xM) && !defined(AT32F435xG)
+// Keep the upper 1984 KiB bank outside both firmware and storage.
+#define AT32_FLASH_SIZE_KB 4032U
+#define AT32_SECTOR_SIZE KB(4U)
+#define STM32_FLASH_NBANKS 1
+static_assert(BOARD_FLASH_SIZE == 2048, "AT32F435xM requires bank 1 only");
+#elif defined(AT32F435xG) && !defined(AT32F435xM)
+#define AT32_FLASH_SIZE_KB 1024U
+#define AT32_SECTOR_SIZE KB(2U)
+#define STM32_FLASH_NBANKS 2
+static_assert(BOARD_FLASH_SIZE == 1024, "Incorrect AT32F435xG flash size");
+#else
+#error "Unsupported AT32F435 flash geometry"
+#endif
+#define AT32_FLASH_ERRORS (FLASH_BANK1_PRGMERR_FLAG | FLASH_BANK1_EPPERR_FLAG)
+#if defined(STORAGE_FLASH_PAGE)
+static_assert(STORAGE_FLASH_PAGE == 1 && FLASH_LOAD_ADDRESS == STM32_FLASH_BASE + KB(96),
+              "AT32 expects one bootloader page and two parameter pages");
+static_assert(HAL_STORAGE_SIZE % 30 == 0, "AT32 storage must contain whole 30-byte records");
+#elif defined(HAL_BOOTLOADER_BUILD)
+static_assert(FLASH_BOOTLOADER_LOAD_KB + APP_START_OFFSET_KB == 96,
+              "AT32 application must start at the fourth logical page");
+#endif
 #else
 #error "Unsupported processor for flash.c"
 #endif
@@ -223,7 +253,15 @@ static inline void putreg32(uint32_t val, unsigned int addr)
 static void stm32_flash_wait_idle(void)
 {
     __DSB();
-#if defined(STM32H7)
+#if defined(AT32F435)
+    while (FLASH->sts_bit.obf
+#if STM32_FLASH_NBANKS > 1
+           || FLASH->sts2_bit.obf
+#endif
+          ) {
+        // nop
+    }
+#elif defined(STM32H7)
     while ((FLASH->SR1 & (FLASH_SR_BSY|FLASH_SR_QW|FLASH_SR_WBNE))
 #if STM32_FLASH_NBANKS > 1
             || (FLASH->SR2 & (FLASH_SR_BSY|FLASH_SR_QW|FLASH_SR_WBNE))
@@ -240,7 +278,12 @@ static void stm32_flash_wait_idle(void)
 
 static void stm32_flash_clear_errors(void)
 {
-#if defined(STM32H7)
+#if defined(AT32F435)
+    FLASH->sts = AT32_FLASH_ERRORS | FLASH_BANK1_ODF_FLAG;
+#if STM32_FLASH_NBANKS > 1
+    FLASH->sts2 = AT32_FLASH_ERRORS | FLASH_BANK1_ODF_FLAG;
+#endif
+#elif defined(STM32H7)
     FLASH->CCR1 = ~0;
 #if STM32_FLASH_NBANKS > 1
     FLASH->CCR2 = ~0;
@@ -259,7 +302,18 @@ static void stm32_flash_unlock(void)
     }
     stm32_flash_wait_idle();
 
-#if defined(STM32H7)
+#if defined(AT32F435)
+    if (FLASH->ctrl_bit.oplk) {
+        FLASH->unlock = FLASH_UNLOCK_KEY1;
+        FLASH->unlock = FLASH_UNLOCK_KEY2;
+    }
+#if STM32_FLASH_NBANKS > 1
+    if (FLASH->ctrl2_bit.oplk) {
+        FLASH->unlock2 = FLASH_UNLOCK_KEY1;
+        FLASH->unlock2 = FLASH_UNLOCK_KEY2;
+    }
+#endif
+#elif defined(STM32H7)
     if (FLASH->CR1 & FLASH_CR_LOCK) {
         /* Unlock sequence */
         FLASH->KEYR1 = FLASH_KEY1;
@@ -291,7 +345,13 @@ void stm32_flash_lock(void)
     if (flash_keep_unlocked) {
         return;
     }
-#if defined(STM32H7)
+#if defined(AT32F435)
+    stm32_flash_wait_idle();
+    FLASH->ctrl_bit.oplk = 1;
+#if STM32_FLASH_NBANKS > 1
+    FLASH->ctrl2_bit.oplk = 1;
+#endif
+#elif defined(STM32H7)
     if (FLASH->SR1 & FLASH_SR_QW) {
         FLASH->CR1 |= FLASH_CR_FW;
     }
@@ -412,7 +472,9 @@ uint32_t stm32_flash_getpageaddr(uint32_t page)
  */
 uint32_t stm32_flash_getpagesize(uint32_t page)
 {
-#if defined(STM32_FLASH_FIXED_PAGE_SIZE)
+#if defined(AT32F435)
+    return page < 4U ? AT32_BLOCK_SIZE / 2U : AT32_BLOCK_SIZE;
+#elif defined(STM32_FLASH_FIXED_PAGE_SIZE)
     (void)page;
     return STM32_FLASH_FIXED_PAGE_SIZE * 1024;
 #else
@@ -420,11 +482,27 @@ uint32_t stm32_flash_getpagesize(uint32_t page)
 #endif
 }
 
+#if defined(AT32F435)
+static bool at32_flash_geometry_ok(void)
+{
+    // Refuse the other density, bank remapping and SRAM splits too small
+    // for the application. Read the option bytes without rewriting them.
+    return getreg16(0x1FFFF7E0U) == AT32_FLASH_SIZE_KB &&
+           FLASH->usd_bit.btopt &&
+           (USD->eopb0 & 7U) <= FLASH_EOPB0_SRAM_384K;
+}
+#endif
+
 /*
   return total number of pages
  */
 uint32_t stm32_flash_getnumpages()
 {
+#if defined(AT32F435)
+    if (!at32_flash_geometry_ok()) {
+        return 0;
+    }
+#endif
     return STM32_FLASH_NPAGES;
 }
 
@@ -433,7 +511,7 @@ bool stm32_flash_ispageerased(uint32_t page)
     uint32_t addr;
     uint32_t count;
 
-    if (page >= STM32_FLASH_NPAGES) {
+    if (page >= stm32_flash_getnumpages()) {
         return false;
     }
 
@@ -513,12 +591,52 @@ void stm32_flash_corrupt(uint32_t addr, bool double_bit)
 }
 #endif // STM32H7
 
+#if defined(AT32F435)
+// Keep the critical section to one hardware operation so timer and USB
+// IRQs can run between sector erases on a split block.
+static bool at32_erase(uint32_t addr, bool block)
+{
+#if STM32_FLASH_DISABLE_ISR
+    syssts_t sts = chSysGetStatusAndLockX();
+#endif
+    stm32_flash_wait_idle();
+    stm32_flash_unlock();
+    stm32_flash_clear_errors();
+
+    bool ok;
+    if (addr < FLASH_BANK2_START_ADDR) {
+        FLASH->ctrl_bit.blkers = block;
+        FLASH->ctrl_bit.secers = !block;
+        FLASH->addr = addr;
+        FLASH->ctrl_bit.erstr = 1;
+        stm32_flash_wait_idle();
+        FLASH->ctrl_bit.secers = 0;
+        FLASH->ctrl_bit.blkers = 0;
+        ok = !(FLASH->sts & AT32_FLASH_ERRORS);
+    } else {
+        FLASH->ctrl2_bit.blkers = block;
+        FLASH->ctrl2_bit.secers = !block;
+        FLASH->addr2 = addr;
+        FLASH->ctrl2_bit.erstr = 1;
+        stm32_flash_wait_idle();
+        FLASH->ctrl2_bit.secers = 0;
+        FLASH->ctrl2_bit.blkers = 0;
+        ok = !(FLASH->sts2 & AT32_FLASH_ERRORS);
+    }
+    stm32_flash_lock();
+#if STM32_FLASH_DISABLE_ISR
+    chSysRestoreStatusX(sts);
+#endif
+    return ok;
+}
+#endif
+
 /*
   erase a page
  */
 bool stm32_flash_erasepage(uint32_t page)
 {
-    if (page >= STM32_FLASH_NPAGES) {
+    if (page >= stm32_flash_getnumpages()) {
         return false;
     }
 
@@ -526,6 +644,16 @@ bool stm32_flash_erasepage(uint32_t page)
     last_erase_ms = hrt_millis32();
 #endif
 
+#if defined(AT32F435)
+    const uint32_t base = stm32_flash_getpageaddr(page);
+    const uint32_t size = stm32_flash_getpagesize(page);
+    const bool block = size == AT32_BLOCK_SIZE;
+    for (uint32_t ofs = 0; ofs < size; ofs += block ? AT32_BLOCK_SIZE : AT32_SECTOR_SIZE) {
+        if (!at32_erase(base + ofs, block)) {
+            return false;
+        }
+    }
+#else
 #if STM32_FLASH_DISABLE_ISR
     syssts_t sts = chSysGetStatusAndLockX();
 #endif
@@ -617,6 +745,7 @@ bool stm32_flash_erasepage(uint32_t page)
 #if STM32_FLASH_DISABLE_ISR
     chSysRestoreStatusX(sts);
 #endif
+#endif // AT32F435
 
 #ifndef HAL_BOOTLOADER_BUILD
     last_erase_ms = hrt_millis32();
@@ -969,6 +1098,62 @@ failed:
 }
 #endif // STM32G4
 
+#if defined(AT32F435)
+static bool stm32_flash_write_at32(uint32_t addr, const void *buf, uint32_t count)
+{
+    if ((addr & 3U) || (count & 3U) || buf == NULL ||
+        addr < STM32_FLASH_BASE || count > STM32_FLASH_SIZE ||
+        addr - STM32_FLASH_BASE > STM32_FLASH_SIZE - count ||
+        !at32_flash_geometry_ok()) {
+        return false;
+    }
+
+    const uint8_t *src = (const uint8_t *)buf;
+    bool ok = true;
+#if STM32_FLASH_DISABLE_ISR
+    syssts_t sts = chSysGetStatusAndLockX();
+#endif
+    stm32_flash_unlock();
+    stm32_flash_clear_errors();
+    for (; count > 0; count -= 4U, addr += 4U, src += 4U) {
+        uint32_t word;
+        memcpy(&word, src, sizeof(word));
+        const uint32_t old = getreg32(addr);
+        // AP_FlashStorage's H7 format appends sector states in separate
+        // slots but resubmits the whole header. Only program erased words.
+        if (old == word) {
+            continue;
+        }
+        if (old != UINT32_MAX) {
+            ok = false;
+            break;
+        }
+        if (addr < FLASH_BANK2_START_ADDR) {
+            FLASH->ctrl_bit.fprgm = 1;
+            putreg32(word, addr);
+            stm32_flash_wait_idle();
+            FLASH->ctrl_bit.fprgm = 0;
+            ok = !(FLASH->sts & AT32_FLASH_ERRORS);
+        } else {
+            FLASH->ctrl2_bit.fprgm = 1;
+            putreg32(word, addr);
+            stm32_flash_wait_idle();
+            FLASH->ctrl2_bit.fprgm = 0;
+            ok = !(FLASH->sts2 & AT32_FLASH_ERRORS);
+        }
+        if (!ok || getreg32(addr) != word) {
+            ok = false;
+            break;
+        }
+    }
+    stm32_flash_lock();
+#if STM32_FLASH_DISABLE_ISR
+    chSysRestoreStatusX(sts);
+#endif
+    return ok;
+}
+#endif // AT32F435
+
 bool stm32_flash_write(uint32_t addr, const void *buf, uint32_t count)
 {
 #if defined(STM32F1) || defined(STM32F3)
@@ -979,6 +1164,8 @@ bool stm32_flash_write(uint32_t addr, const void *buf, uint32_t count)
     return stm32_flash_write_h7(addr, buf, count);
 #elif defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS) 
     return stm32_flash_write_g4(addr, buf, count);
+#elif defined(AT32F435)
+    return stm32_flash_write_at32(addr, buf, count);
 #else
 #error "Unsupported MCU"
 #endif
@@ -986,6 +1173,11 @@ bool stm32_flash_write(uint32_t addr, const void *buf, uint32_t count)
 
 void stm32_flash_keep_unlocked(bool set)
 {
+#if defined(AT32F435)
+    if (set && !at32_flash_geometry_ok()) {
+        return;
+    }
+#endif
     if (set && !flash_keep_unlocked) {
         stm32_flash_unlock();
         flash_keep_unlocked = true;

@@ -13,9 +13,15 @@
 #define IWDG_BASE             0x40003000
 #elif defined(STM32F1) || defined(STM32F3)
 #define IWDG_BASE             0x40003000
+#elif defined(AT32F435)
+#define IWDG_BASE             WDT_BASE
 #else
 #error "Unsupported IWDG MCU config"
 #endif
+#endif
+
+#if defined(AT32F435) && !defined(RCC_BASE)
+#define RCC_BASE              CRM_BASE
 #endif
 
 #ifndef RCC_BASE
@@ -40,7 +46,7 @@
 #define WDG_RESET_CLEAR (1U<<16)
 #define WDG_RESET_IS_IWDG (1U<<26)
 #define WDG_RESET_IS_SFT (1U<<24)
-#elif defined(STM32F7) || defined(STM32F4)
+#elif defined(STM32F7) || defined(STM32F4) || defined(AT32F435)
 #define WDG_RESET_STATUS (*(__IO uint32_t *)(RCC_BASE + 0x74))
 #define WDG_RESET_CLEAR (1U<<24)
 #define WDG_RESET_IS_IWDG (1U<<29)
