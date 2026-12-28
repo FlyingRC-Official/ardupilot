@@ -18,6 +18,7 @@
 #include "mcu_h7.h"
 #include "mcu_g4.h"
 #include "mcu_l4.h"
+#include "mcu_at32f435.h"
 
 // optional uprintf() code for debug
 // #define BOOTLOADER_DEBUG SD1
@@ -90,6 +91,14 @@ void flash_init(void)
 {
     uint32_t reserved = 0;
     num_pages = stm32_flash_getnumpages();
+#if defined(AT32F435)
+    // A mismatched density or bank map must not allow an upload or
+    // a jump to an application outside the detected flash range.
+    if (num_pages == 0) {
+        board_info.fw_size = 0;
+        return;
+    }
+#endif
     /*
       advance flash_base_page to account for (FLASH_BOOTLOADER_LOAD_KB + APP_START_OFFSET_KB)
      */
@@ -122,6 +131,11 @@ void flash_set_keep_unlocked(bool set)
 
 uint32_t flash_func_read_word(uint32_t offset)
 {
+#if defined(AT32F435)
+    if (offset >= board_info.fw_size) {
+        return UINT32_MAX;
+    }
+#endif
     return *(const uint32_t *)(flash_base + offset);
 }
 #pragma GCC diagnostic pop

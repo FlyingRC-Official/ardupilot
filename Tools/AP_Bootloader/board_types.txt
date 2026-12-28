@@ -82,6 +82,10 @@ EXT_HW_RADIOLINK_MINI_PIX               3
 # if you want to reserve a block of IDs, please limit that allocation
 #  to 10 IDs at a time.
 
+# Local experimental IDs for the FlyingRC F435 Wing Mini
+AP_HW_FlyingRCF435WingMini_CGU7      7185
+AP_HW_FlyingRCF435WingMini_CMU7      7186
+
 # please fill gaps rather than adding past ID #7109
 
 # values starting with AP_ are implemented in the ArduPilot bootloader
